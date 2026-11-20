@@ -68,6 +68,12 @@ public class HumiditySensor {
 			SensorControl sensorControl = new SensorControl("☀", "Humidade - " + area, "%", 0, 100, 11, 50, valor -> {
 				// 1. Criar o evento correspondente à leitura deste sensor
 				HumiditySensorEvent event = new HumiditySensorEvent(area, valor);
+				try {
+				out.writeObject(event);
+				out.flush();
+				}catch (IOException e) {
+					System.out.print(e.getMessage() );
+				}
 
 				// 2. Exibir o evento na consola (Fase 3 do enunciado)
 				System.out.println("GERADO (Sensor Humidade): " + event.toString());

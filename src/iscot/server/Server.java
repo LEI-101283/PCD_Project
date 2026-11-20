@@ -12,6 +12,7 @@ import iscot.events.Event;
 import iscot.events.HighLevelOrderEvent;
 import iscot.events.RegistrationEvent;
 import iscot.events.SensorEvent;
+import iscot.server.upgradeFilaB.EventEntry;
 
 
 //  Servidor central IscoT (Message Broker):
@@ -132,10 +133,10 @@ public class Server {
 		 */
 		private void iniciarEnvioTopico(upgradeFilaB topico) {
 			this.topicoSubscrito = topico;
-			upgradeFilaB.EventEntry ultimoLido = topico.registarSubscritor();
+			EventEntry ultimoLido = topico.registarSubscritor();
 
 			this.senderThread = new Thread(() -> {
-				upgradeFilaB.EventEntry cursor = ultimoLido;
+				EventEntry cursor = ultimoLido;
 				try {
 					while (!socket.isClosed()) {
 						// Aguarda pelo próximo evento disponível à cabeça do tópico
