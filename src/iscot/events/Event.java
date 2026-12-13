@@ -2,6 +2,8 @@ package iscot.events;
 
 import java.io.Serializable;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 
 import iscot.enums.Areas;
 import iscot.enums.Type;

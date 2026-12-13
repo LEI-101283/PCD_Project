@@ -11,7 +11,6 @@ import javax.swing.JPanel;
 import iscot.client.gui.LightIcon;
 import iscot.client.gui.SensorControl;
 import iscot.enums.Areas;
-import iscot.enums.Type;
 import iscot.events.HumiditySensorEvent;
 import iscot.events.RegistrationEvent;
 

@@ -10,7 +10,6 @@ import javax.swing.JPanel;
 
 import iscot.client.gui.VentilatorIcon;
 import iscot.enums.Areas;
-import iscot.enums.Type;
 import iscot.events.AreaVentilationOrderEvent;
 import iscot.events.RegistrationEvent;
 
