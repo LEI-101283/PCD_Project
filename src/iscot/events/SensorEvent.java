@@ -4,6 +4,8 @@ import iscot.enums.Areas;
 import iscot.enums.Type;
 
 public abstract class SensorEvent extends Event {
+	
+	private static final long serialVersionUID = 1L;
 	private final double value;
 
 	protected SensorEvent(Areas area, double value) {

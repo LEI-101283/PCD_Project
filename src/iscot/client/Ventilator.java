@@ -1,27 +1,23 @@
 package iscot.client;
 
-import java.awt.BorderLayout;
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.net.Socket;
-import javax.swing.JFrame;
-import javax.swing.JPanel;
+import java.time.LocalDateTime;
 
+import javax.swing.SwingUtilities;
+
+import iscot.client.gui.ActuatorPanel;
 import iscot.client.gui.VentilatorIcon;
 import iscot.enums.Areas;
+import iscot.enums.Type;
 import iscot.events.AreaVentilationOrderEvent;
 import iscot.events.RegistrationEvent;
 
-/**
- * Cliente Atuador Ventilador:
- * - Liga-se ao servidor e regista-se como ACTUATOR na área indicada.
- * - Fica à escuta de ordens de ventilação vindas do Decisor e atualiza a GUI.
- */
 public class Ventilator {
 
 	public static void main(String[] args) {
-		// Valida os 3 argumentos exigidos: <IP> <PORTO> <AREA>
 		if (args.length != 3) {
 			System.err.println("Invalid arguments! Use: <IP> <PORT> <AREA>");
 			return;
@@ -32,43 +28,37 @@ public class Ventilator {
 		Areas area = Areas.valueOf(args[2]);
 
 		try {
-			// 1. Estabelecer ligação TCP ao servidor
-			System.out.println("A ligar ao servidor " + serverIP + ":" + serverPort + "...");
 			Socket socket = new Socket(serverIP, serverPort);
-
-			// 2. Criar canais de objetos (ordem inversa à do servidor)
 			ObjectOutputStream out = new ObjectOutputStream(socket.getOutputStream());
 			out.flush();
 			ObjectInputStream in = new ObjectInputStream(socket.getInputStream());
 
-			// 3. Registo inicial no servidor como ACTUATOR
-			RegistrationEvent registo = new RegistrationEvent(Type.ACTUATOR, area);
-			out.writeObject(registo);
+			out.writeObject(new RegistrationEvent(Type.ACTUATOR, area));
 			out.flush();
-
-			// 4. Receber o identificador único atribuído pelo servidor
 			String deviceId = (String) in.readObject();
-			System.out.println("Atuador registado com sucesso! ID atribuído: " + deviceId);
+			System.out.println("Atuador registado! ID: " + deviceId);
 
-			// 5. Abrir a interface gráfica (GUI)
-			JFrame janela = new JFrame("Ventilador [" + deviceId + "] em " + area);
-			janela.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-
-			JPanel painel = new JPanel(new BorderLayout());
 			VentilatorIcon ventilator = new VentilatorIcon();
-			painel.add(ventilator, BorderLayout.CENTER);
-			janela.setContentPane(painel);
-			janela.setLocation(850, 400);
-			janela.pack();
-			janela.setVisible(true);
+			ActuatorPanel painel = new ActuatorPanel(ventilator);
+			ClientWindow.show("Ventilador [" + deviceId + "] em " + area, painel);
 
-			// 6. Substitui os antigos TODOs: ciclo contínuo à escuta de ordens reais do servidor
+			LocalDateTime ultimoTimestamp = null; // Filtro de duplicados
+
 			while (true) {
 				Object obj = in.readObject();
-
 				if (obj instanceof AreaVentilationOrderEvent ordem) {
+					// Se for o mesmo evento que já processámos, ignora
+					if (ultimoTimestamp != null && ordem.getTimestamp().equals(ultimoTimestamp)) {
+						continue;
+					}
+					ultimoTimestamp = ordem.getTimestamp();
+
 					System.out.println("[" + deviceId + "] Ordem recebida: " + ordem);
-					ventilator.setAtivo(ordem.isOn());
+					
+					SwingUtilities.invokeLater(() -> {
+						ventilator.setAtivo(ordem.isOn());
+						painel.registar(ordem.toString());
+					});
 				}
 			}
 

@@ -5,6 +5,7 @@ import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import iscot.enums.Areas;
 import iscot.enums.Type;
@@ -14,73 +15,81 @@ import iscot.events.RegistrationEvent;
 import iscot.events.SensorEvent;
 import iscot.server.upgradeFilaB.EventEntry;
 
-
-//  Servidor central IscoT (Message Broker):
-  //- Aceita ligações TCP concorrentes de Sensores, Decisores e Atuadores.
-  //- Regista cada cliente atribuindo-lhe um identificador único.
-  //- Encaminha eventos através das filas de tópicos (upgradeFilaB + FilaBloqueante).
- 
+/**
+ * Servidor central IscoT (Message Broker):
+ *  - Aceita ligações TCP concorrentes de Sensores, Decisores e Atuadores.
+ *  - Regista cada cliente atribuindo-lhe um identificador único.
+ *  - Encaminha eventos através das filas de tópicos (upgradeFilaB + FilaBloqueante).
+ */
 public class Server {
 
 	private static final int PORT = 55000;
 
-	// Contador partilhado entre todas as threads para gerar IDs únicos (ex: SENSOR-1, DECIDER-2)
-	private static int contadorDispositivos = 0;
+	// CORREÇÃO (#2): contador atómico em vez de synchronized num método estático
+	private static final AtomicInteger contadorDispositivos = new AtomicInteger(0);
 
-	// Duas filas de tópicos baseadas na tua classe upgradeFilaB (com FilaBloqueante interna)
 	private static final upgradeFilaB filaSensores = new upgradeFilaB("TOPICO-SENSORES", 50);
 	private static final upgradeFilaB filaOrdens = new upgradeFilaB("TOPICO-ORDENS", 50);
 
 	/**
+	 * CORREÇÃO (#1): classe estática — não precisa de referência à Server.
 	 * Thread dedicada a cada cliente que se liga ao servidor.
 	 */
-	private class ServerListner extends Thread {
+	private static class ServerListner extends Thread {
 
-		private Socket socket;
+		private final Socket socket;
 		private ObjectInputStream in;
 		private ObjectOutputStream out;
 
-		// Dados de identificação do cliente ligado nesta socket
 		private Type clientType;
 		private Areas clientArea;
 		private String deviceId;
 
-		// Referência ao tópico subscrito e à thread de envio (apenas para DECIDER e ACTUATOR)
-		private upgradeFilaB topicoSubscrito; //para o cliente se lembrar qual das 2 filas ^ estava a ouvir 
+		private upgradeFilaB topicoSubscrito;
 		private Thread senderThread;
+
+		// CORREÇÃO (#9): evitar re-registo do mesmo cliente
+		private boolean registado = false;
 
 		public ServerListner(Socket socket) throws IOException {
 			this.socket = socket;
 			DoConnection(socket);
 		}
 
-		
-		void DoConnection(Socket socket) throws IOException {//inicia a conversa
-			in = new ObjectInputStream(socket.getInputStream());
+		void DoConnection(Socket socket) throws IOException {
+			// Ordem importante: criar ObjectOutputStream primeiro faz flush do header
+			// e evita deadlock com o InputStream do outro lado.
 			out = new ObjectOutputStream(socket.getOutputStream());
+			out.flush();
+			in = new ObjectInputStream(socket.getInputStream());
 		}
 
 		@Override
 		public void run() {
 			try {
-				while (true) {
-					
+				while (!socket.isClosed()) {
+
 					Object obj = in.readObject();
-					// 1. Pedido de registo inicial (Secção 2.1 do enunciado)
+
+					// 1. Pedido de registo inicial (Secção 2.1)
 					if (obj instanceof RegistrationEvent reg) {
 
-						// Valida se o tipo e a área são válidos; caso contrário recusa a ligação
+						// CORREÇÃO (#9): recusar segundo registo
+						if (registado) {
+							System.err.println("[Servidor] Cliente já registado. Ignorado.");
+							continue;
+						}
+
 						if (reg.getType() == null || reg.getArea() == null) {
 							System.err.println("[Servidor] Ligação recusada: Tipo ou Área inválidos.");
 							break;
 						}
 
-						// Guarda a identidade do cliente na thread
 						this.clientType = reg.getType();
 						this.clientArea = reg.getArea();
-
-						// Gera um ID único sincronizado e envia-o de volta ao cliente
 						this.deviceId = Server.registarCliente(this);
+						this.registado = true;
+
 						synchronized (out) {
 							out.writeObject(this.deviceId);
 							out.flush();
@@ -89,28 +98,29 @@ public class Server {
 						System.out.println("[Servidor] Cliente registado -> ID: " + this.deviceId
 								+ " | Tipo: " + this.clientType + " | Área: " + this.clientArea);
 
-						// Se o cliente for consumidor (DECIDER ou ACTUATOR), subscreve o tópico respetivo
+						// Subscrição conforme o tipo
 						if (this.clientType == Type.DECIDER) {
 							iniciarEnvioTopico(filaSensores);
-						} else if (this.clientType == Type.ACTUATOR) { //só escuta
+						} else if (this.clientType == Type.ACTUATOR) {
 							iniciarEnvioTopico(filaOrdens);
 						}
 
-					// 2. Leitura enviada por um Sensor -> publica na fila para os Decisores
+					// 2. Leitura de um Sensor -> publica para os Decisores
 					} else if (obj instanceof SensorEvent sensorEvent) {
 						System.out.println("[Servidor] Leitura recebida de " + deviceId + ": " + sensorEvent);
 						Server.publicarEvento(sensorEvent);
 
-					// 3. Ordem enviada por um Decisor -> publica na fila para os Atuadores
+					// 3. Ordem de um Decisor -> publica para os Atuadores
 					} else if (obj instanceof HighLevelOrderEvent orderEvent) {
 						System.out.println("[Servidor] Ordem recebida de " + deviceId + ": " + orderEvent);
 						Server.publicarEvento(orderEvent);
 					}
 				}
 			} catch (IOException | ClassNotFoundException e) {
-				System.out.println("[Servidor] Cliente desligado (" + (deviceId != null ? deviceId : "não registado") + ").");
+				System.out.println("[Servidor] Cliente desligado ("
+						+ (deviceId != null ? deviceId : "não registado") + ").");
 			} finally {
-				// Limpeza de recursos quando o cliente fecha a janela ou perde ligação
+				// Remover subscrição ANTES de fechar (o gestor deixa de esperar por este cliente)
 				if (topicoSubscrito != null) {
 					topicoSubscrito.removerSubscritor();
 				}
@@ -120,7 +130,7 @@ public class Server {
 				try {
 					if (in != null) in.close();
 					if (out != null) out.close();
-					if (socket != null && !socket.isClosed()) socket.close();
+					if (!socket.isClosed()) socket.close();
 				} catch (IOException e) {
 					e.printStackTrace();
 				}
@@ -128,8 +138,8 @@ public class Server {
 		}
 
 		/**
-		 * Subscreve este cliente no tópico correspondente e lança uma thread dedicada
-		 * para lhe enviar os eventos novos e confirmar a leitura no ModifiedCountdownLatch.
+		 * Subscreve este cliente no tópico e lança uma thread dedicada para lhe enviar
+		 * eventos novos, confirmando sempre o consumo no latch.
 		 */
 		private void iniciarEnvioTopico(upgradeFilaB topico) {
 			this.topicoSubscrito = topico;
@@ -139,10 +149,12 @@ public class Server {
 				EventEntry cursor = ultimoLido;
 				try {
 					while (!socket.isClosed()) {
-						// Aguarda pelo próximo evento disponível à cabeça do tópico
-						cursor = topico.consumirProximo(cursor);
+						EventEntry novo = topico.consumirProximo(cursor);
+						if (novo == null) {
+							break; // shutdown do tópico
+						}
+						cursor = novo;
 						try {
-							// Encaminha pela rede apenas se o evento pertencer à mesma área do cliente
 							if (cursor.event.getArea() == this.clientArea) {
 								synchronized (out) {
 									out.writeObject(cursor.event);
@@ -150,9 +162,11 @@ public class Server {
 								}
 							}
 						} finally {
-							// Confirma SEMPRE no latch (mesmo que o evento seja de outra área)
-							// para que o gestor da fila possa avançar para o evento seguinte
-							cursor.latch.countdown();
+							// Confirma SEMPRE no latch (mesmo que a área não bata)
+							// para que o gestor da fila possa avançar
+							if (cursor.latch != null) {
+								cursor.latch.countdown();
+							}
 						}
 					}
 				} catch (InterruptedException | IOException e) {
@@ -167,9 +181,9 @@ public class Server {
 	/**
 	 * Gera um identificador único para cada cliente registado (Secção 2.1).
 	 */
-	public static synchronized String registarCliente(ServerListner cliente) {
-		contadorDispositivos++;
-		return cliente.clientType + "-" + contadorDispositivos;
+	public static String registarCliente(ServerListner cliente) {
+		int n = contadorDispositivos.incrementAndGet();
+		return cliente.clientType + "-" + n;
 	}
 
 	/**
@@ -196,6 +210,8 @@ public class Server {
 			}
 		} finally {
 			ss.close();
+			filaSensores.shutdown();
+			filaOrdens.shutdown();
 		}
 	}
 
@@ -203,9 +219,6 @@ public class Server {
 		return PORT;
 	}
 
-	/**
-	 * Ponto de entrada para arrancar o servidor.
-	 */
 	public static void main(String[] args) {
 		try {
 			new Server().startServing();

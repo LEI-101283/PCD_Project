@@ -1,71 +1,84 @@
 package iscot.client;
 
 import java.awt.BorderLayout;
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
-import java.io.OutputStreamWriter;
-import java.io.PrintWriter;
-import java.net.InetAddress;
 import java.net.Socket;
 
 import javax.swing.JFrame;
 import javax.swing.JPanel;
+
 import iscot.client.gui.SensorControl;
 import iscot.enums.Areas;
 import iscot.enums.Type;
 import iscot.events.RegistrationEvent;
 import iscot.events.TemperatureSensorEvent;
-import iscot.server.Server;
 
 public class TemperatureSensor {
 
-	public static void main(String[] args) throws IOException {
+	public static void main(String[] args) {
 		if (args.length != 3) {
 			System.err.println("Invalid arguments! Usage: java TemperatureSensor <IP> <PORT> <AREA>");
-		} else {
-			try {
-			    int porto = Integer.parseInt(args[1]);
-			    Areas area = Areas.valueOf(args[2]);
-			    
-			    Socket socket = new Socket(args[0], porto);
-				// Atenção à ordem inversa em relação ao servidor para evitar deadlock!
-	            ObjectOutputStream out = new ObjectOutputStream(socket.getOutputStream());
-	            ObjectInputStream in = new ObjectInputStream(socket.getInputStream());
-		
-			    RegistrationEvent registo = new RegistrationEvent(Type.SENSOR, area);
-			
-				out.writeObject(registo);
-					// Símbolo 🌡️, min -10, max 50ºC, tick 5, threshold 25
-				SensorControl sensorControl = new SensorControl("🌡️", "Temp - " + area, "ºC", -10, 50, 5, 25, valor -> {
-						// Fase 3: Gerar evento e exibir na consola
-				TemperatureSensorEvent event = new TemperatureSensorEvent(area, valor);
-				out.writeObject(event);
-				System.out.println("GERADO (Sensor Temp): " + event.toString());
-				
-				JFrame janela = new JFrame("Temperatura em " + area);
-				janela.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+			return;
+		}
 
-				JPanel painel = new JPanel();
-				painel.setLayout(new BorderLayout());
+		String serverIP = args[0];
+		int serverPort = Integer.parseInt(args[1]);
+		Areas area = Areas.valueOf(args[2]);
 
-				
+		try {
+			System.out.println("A ligar ao servidor " + serverIP + ":" + serverPort + "...");
+			Socket socket = new Socket(serverIP, serverPort);
 
-				painel.add(sensorControl, BorderLayout.CENTER);
-				janela.setContentPane(painel);
-				janela.setLocation(700, 400);
-				janela.setMinimumSize(janela.getSize());
-				janela.pack();
-				janela.setVisible(true);
-				
+			// Ordem inversa à do servidor (evita deadlock)
+			ObjectOutputStream out = new ObjectOutputStream(socket.getOutputStream());
+			out.flush();
+			ObjectInputStream in = new ObjectInputStream(socket.getInputStream());
+
+			// Registo
+			out.writeObject(new RegistrationEvent(Type.SENSOR, area));
+			out.flush();
+			String deviceId = (String) in.readObject();
+			System.out.println("Sensor de temperatura registado! ID: " + deviceId);
+
+			// GUI criada UMA vez, fora do callback
+			JFrame janela = new JFrame("Temperatura em " + area + " [" + deviceId + "]");
+			janela.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+			janela.addWindowListener(new WindowAdapter() {
+				@Override
+				public void windowClosing(WindowEvent e) {
+					try { socket.close(); } catch (IOException ignored) {}
+				}
+			});
+
+			JPanel painel = new JPanel(new BorderLayout());
 			
-			}catch (IOException e) {
-				e.printStackTrace();	
-			}
-			
-	    	}
-	     }
+			// Slider de 16 a 30, tick visual de 5, mas precisão (minor) de 1 em 1
+			SensorControl sensorControl = new SensorControl("🌡️", "Temp - " + area, "ºC",
+					16, 30, 5, 1, 24, valor -> {
+						TemperatureSensorEvent event = new TemperatureSensorEvent(area, valor);
+						try {
+							out.writeObject(event);
+							out.flush();
+						} catch (IOException ex) {
+							System.err.println("Erro a enviar evento: " + ex.getMessage());
+						}
+						System.out.println("GERADO (Sensor Temp): " + event);
+					});
+
+			painel.add(sensorControl, BorderLayout.CENTER);
+			janela.setContentPane(painel);
+			janela.setLocation(700, 400);
+			janela.pack();
+			janela.setMinimumSize(janela.getSize());
+			janela.setVisible(true);
+
+		} catch (IOException | ClassNotFoundException e) {
+			System.err.println("Erro na ligação ao servidor: " + e.getMessage());
+			e.printStackTrace();
+		}
+	}
 }

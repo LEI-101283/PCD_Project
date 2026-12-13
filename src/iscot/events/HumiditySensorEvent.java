@@ -9,6 +9,6 @@ public class HumiditySensorEvent extends SensorEvent {
 
 	@Override
 	public String toString() {
-		return super.toString() + " -> Hum: " + getValue() + "ºC";
+		return super.toString() + " -> Hum: " + getValue() + "%";
 	}
 }

@@ -2,13 +2,13 @@ package iscot.events;
 
 import java.io.Serializable;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 
 import iscot.enums.Areas;
 import iscot.enums.Type;
 
 public abstract class Event implements Serializable {
+	
+	private static final long serialVersionUID = 1L;
 
 	private final Type type;
 	private final Areas area;

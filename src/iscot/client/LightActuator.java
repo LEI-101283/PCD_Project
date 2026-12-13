@@ -1,46 +1,61 @@
 package iscot.client;
 
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.net.Socket;
+
+import javax.swing.SwingUtilities;
+
 import iscot.client.gui.ActuatorPanel;
 import iscot.client.gui.LightIcon;
 import iscot.enums.Areas;
+import iscot.enums.Type;
 import iscot.events.AreaLightingOrderEvent;
+import iscot.events.RegistrationEvent;
 
 public class LightActuator {
 
-	/**
-	 * @param args IP PORT Area
-	 */
 	public static void main(String[] args) {
-		Areas area = ClientWindow.parseArea(args);
-		if (area == null) {
+		if (args.length != 3) {
+			System.err.println("Invalid arguments! Usage: java LightActuator <IP> <PORT> <AREA>");
 			return;
 		}
 
-		// TODO connect to server
-		// TODO register with the server
-		// TODO receive and handle events from server
+		String serverIP = args[0];
+		int serverPort = Integer.parseInt(args[1]);
+		Areas area = Areas.valueOf(args[2]);
 
-		LightIcon luz = new LightIcon();
-		ActuatorPanel painel = new ActuatorPanel(luz);
-		ClientWindow.show("Luz em " + area, painel);
+		try {
+			Socket socket = new Socket(serverIP, serverPort);
+			ObjectOutputStream out = new ObjectOutputStream(socket.getOutputStream());
+			out.flush();
+			ObjectInputStream in = new ObjectInputStream(socket.getInputStream());
 
-		// Fase 3: ordens simuladas localmente
-		new Thread(() -> {
-			try {
-				System.out.println("À espera de uma ordem...");
-				Thread.sleep(3000);
-				aplicar(new AreaLightingOrderEvent(area, true), luz, painel);
-				Thread.sleep(3000);
-				aplicar(new AreaLightingOrderEvent(area, false), luz, painel);
-			} catch (InterruptedException e) {
-				Thread.currentThread().interrupt();
+			out.writeObject(new RegistrationEvent(Type.ACTUATOR, area));
+			out.flush();
+			String deviceId = (String) in.readObject();
+			System.out.println("Atuador de luz registado! ID: " + deviceId);
+
+			LightIcon luz = new LightIcon();
+			ActuatorPanel painel = new ActuatorPanel(luz);
+			ClientWindow.show("Luz em " + area + " [" + deviceId + "]", painel);
+
+			// Ciclo real de receção de ordens
+			while (true) {
+				Object obj = in.readObject();
+				if (obj instanceof AreaLightingOrderEvent ordem) {
+					System.out.println("[" + deviceId + "] Ordem recebida: " + ordem);
+					// Toda a manipulação de Swing na EDT
+					SwingUtilities.invokeLater(() -> {
+						luz.setLigada(ordem.isTurnOnLights());
+						painel.registar(ordem.toString());
+					});
+				}
 			}
-		}).start();
-	}
 
-	private static void aplicar(AreaLightingOrderEvent ordem, LightIcon luz, ActuatorPanel painel) {
-		System.out.println("Ordem recebida: " + ordem);
-		luz.setLigada(ordem.isTurnOnLights());
-		painel.registar(ordem.toString());
+		} catch (IOException | ClassNotFoundException e) {
+			System.err.println("Ligação ao servidor terminada: " + e.getMessage());
+		}
 	}
 }

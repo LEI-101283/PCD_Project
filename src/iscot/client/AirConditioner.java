@@ -1,52 +1,71 @@
 package iscot.client;
 
+import java.io.IOException;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.net.Socket;
+import java.time.LocalDateTime;
+
+import javax.swing.SwingUtilities;
+
 import iscot.client.gui.ACIcon;
 import iscot.client.gui.ActuatorPanel;
-import iscot.enums.AirConditioningMode;
 import iscot.enums.Areas;
+import iscot.enums.Type;
 import iscot.events.AreaTemperatureOrderEvent;
+import iscot.events.RegistrationEvent;
 
 public class AirConditioner {
 
-	/**
-	 * @param args IP PORT Area
-	 */
 	public static void main(String[] args) {
-		Areas area = ClientWindow.parseArea(args);
-		if (area == null) {
+		if (args.length != 3) {
+			System.err.println("Invalid arguments! Usage: java AirConditioner <IP> <PORT> <AREA>");
 			return;
 		}
 
-		// TODO connect to server
-		// TODO register with the server
-		// TODO receive and handle events from server
+		String serverIP = args[0];
+		int serverPort = Integer.parseInt(args[1]);
+		Areas area = Areas.valueOf(args[2]);
 
-		ACIcon ar = new ACIcon();
-		ActuatorPanel painel = new ActuatorPanel(ar);
-		ClientWindow.show("Ar condicionado em " + area, painel);
+		try {
+			Socket socket = new Socket(serverIP, serverPort);
+			ObjectOutputStream out = new ObjectOutputStream(socket.getOutputStream());
+			out.flush();
+			ObjectInputStream in = new ObjectInputStream(socket.getInputStream());
 
-		// Fase 3: ordens simuladas localmente
-		new Thread(() -> {
-			try {
-				System.out.println("À espera de uma ordem...");
-				Thread.sleep(3000);
-				aplicar(new AreaTemperatureOrderEvent(area, AirConditioningMode.Aquecimento, 22), ar, painel);
-				Thread.sleep(3000);
-				aplicar(new AreaTemperatureOrderEvent(area, AirConditioningMode.Frio, 18), ar, painel);
-				Thread.sleep(3000);
-				aplicar(new AreaTemperatureOrderEvent(area, AirConditioningMode.Desligado, 0), ar, painel);
-			} catch (InterruptedException e) {
-				Thread.currentThread().interrupt();
+			out.writeObject(new RegistrationEvent(Type.ACTUATOR, area));
+			out.flush();
+			String deviceId = (String) in.readObject();
+			System.out.println("Ar condicionado registado! ID: " + deviceId);
+
+			ACIcon ac = new ACIcon();
+			ActuatorPanel painel = new ActuatorPanel(ac);
+			ClientWindow.show("AC em " + area + " [" + deviceId + "]", painel);
+
+			LocalDateTime ultimoTimestamp = null;
+
+			while (true) {
+				Object obj = in.readObject();
+				if (obj instanceof AreaTemperatureOrderEvent ordem) {
+					if (ultimoTimestamp != null && ordem.getTimestamp().equals(ultimoTimestamp)) {
+						continue;
+					}
+					ultimoTimestamp = ordem.getTimestamp();
+
+					System.out.println("[" + deviceId + "] Ordem recebida: " + ordem);
+
+					SwingUtilities.invokeLater(() -> {
+						double tempLida = ordem.getCurrentTemperature();
+						double tempMostrada = Math.max(16.0, Math.min(30.0, tempLida));
+						ac.setModo(ordem.getMode());
+						ac.setTemperatura(tempMostrada);
+						painel.registar(ordem.toString());
+					});
+				}
 			}
-		}).start();
-	}
 
-	private static void aplicar(AreaTemperatureOrderEvent ordem, ACIcon ar, ActuatorPanel painel) {
-		System.out.println("Ordem recebida: " + ordem);
-		if (ordem.getMode() != AirConditioningMode.Desligado) {
-			ar.setTemperatura(ordem.getTargetTemperature()); // o ACIcon só aceita 16 a 30 ºC
+		} catch (IOException | ClassNotFoundException e) {
+			System.err.println("Ligação ao servidor terminada: " + e.getMessage());
 		}
-		ar.setModo(ordem.getMode());
-		painel.registar(ordem.toString());
 	}
 }

@@ -1,7 +1,10 @@
 package iscot.client.gui;
 
-import java.awt.*;
-import java.awt.geom.*;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 
 import iscot.enums.AirConditioningMode;
 
@@ -14,14 +17,10 @@ public class ACIcon extends ComponentState {
 		return isAtivo();
 	}
 
-	/**
-	 * 
-	 * @param modo: valores
-	 */
 	public void setModo(AirConditioningMode mode) {
 		this.mode = mode;
+		// O ícone só está "ativo" se não estiver Desligado
 		setAtivo(mode != AirConditioningMode.Desligado);
-		// Alteração feita
 		repaint();
 	}
 
@@ -33,7 +32,6 @@ public class ACIcon extends ComponentState {
 		if (temperatura < 16 || temperatura > 30) {
 			throw new IllegalArgumentException("A temperatura deve estar entre 16 e 30 °C.");
 		}
-
 		this.temperature = temperatura;
 	}
 
@@ -43,43 +41,30 @@ public class ACIcon extends ComponentState {
 
 	@Override
 	protected void paintComponent(Graphics g) {
-
 		Graphics2D g2 = (Graphics2D) g.create();
-
 		g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
 		int cx = getWidth() / 2;
 		int cy = getHeight() / 2;
 
 		if (!isAtivo()) {
+			// Desligado: usa a cor padrão do ComponentState (normalmente cinzento)
 			g2.setColor(corEstado());
-			g2.setStroke(new BasicStroke(4, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-
-			for (int angulo = 0; angulo < 180; angulo += 60) {
-				double a = Math.toRadians(angulo);
-
-				int dx = (int) (28 * Math.cos(a));
-				int dy = (int) (28 * Math.sin(a));
-
-				g2.drawLine(cx - dx, cy - dy, cx + dx, cy + dy);
-			}
+		} else if (mode == AirConditioningMode.Aquecimento) {
+			// Aquecimento: vermelho
+			g2.setColor(new Color(220, 40, 40));
 		} else {
-			// Vermelho para aquecimento, azul para frio
-			if (mode == AirConditioningMode.Aquecimento) {
-				g2.setColor(new Color(220, 40, 40)); // vermelho
-			} else {
-				g2.setColor(new Color(0, 135, 220)); // azul
-			}
-			g2.setStroke(new BasicStroke(4, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+			// Arrefecimento/Frio: azul
+			g2.setColor(new Color(0, 135, 220));
+		}
 
-			for (int angulo = 0; angulo < 180; angulo += 60) {
-				double a = Math.toRadians(angulo);
+		g2.setStroke(new BasicStroke(4, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
 
-				int dx = (int) (28 * Math.cos(a));
-				int dy = (int) (28 * Math.sin(a));
-
-				g2.drawLine(cx - dx, cy - dy, cx + dx, cy + dy);
-			}
+		for (int angulo = 0; angulo < 180; angulo += 60) {
+			double a = Math.toRadians(angulo);
+			int dx = (int) (28 * Math.cos(a));
+			int dy = (int) (28 * Math.sin(a));
+			g2.drawLine(cx - dx, cy - dy, cx + dx, cy + dy);
 		}
 
 		g2.dispose();

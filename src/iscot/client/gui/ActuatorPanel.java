@@ -40,7 +40,7 @@ public class ActuatorPanel extends JPanel {
 
 	/** Regista uma ação no histórico, com a hora (HH:MM:SS). Pode ser chamado de qualquer thread. */
 	public void registar(String acao) {
-		String linha = acao + " - " + LocalTime.now().format(FORMATO);
+		String linha = acao;
 		SwingUtilities.invokeLater(() -> historico.addElement(linha));
 	}
 }

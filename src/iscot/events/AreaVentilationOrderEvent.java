@@ -13,4 +13,9 @@ public class AreaVentilationOrderEvent extends HighLevelOrderEvent {
 	public boolean isOn() {
 		return on;
 	}
+	
+	@Override
+	public String toString() {
+	    return super.toString() + " -> Ventilação: " + (on ? "LIGAR" : "DESLIGAR");
+	}
 }
