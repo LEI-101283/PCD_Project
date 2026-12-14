@@ -50,8 +50,10 @@ public class LightSensor {
 			});
 
 			JPanel painel = new JPanel(new BorderLayout());
+			
+			// Slider de 0 a 100, tick visual de 20, precisão 1, começa a 50
 			SensorControl sensorControl = new SensorControl("💡", "Luz - " + area, "%",
-					0, 100, 10, 30, valor -> {
+					0, 100, 20, 1, 50, valor -> {
 						LightSensorEvent event = new LightSensorEvent(area, valor);
 						try {
 							out.writeObject(event);

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.net.Socket;
+import java.time.LocalDateTime;
 
 import javax.swing.SwingUtilities;
 
@@ -41,12 +42,18 @@ public class LightActuator {
 			ActuatorPanel painel = new ActuatorPanel(luz);
 			ClientWindow.show("Luz em " + area + " [" + deviceId + "]", painel);
 
-			// Ciclo real de receção de ordens
+			LocalDateTime ultimoTimestamp = null;
+
 			while (true) {
 				Object obj = in.readObject();
 				if (obj instanceof AreaLightingOrderEvent ordem) {
+					if (ultimoTimestamp != null && ordem.getTimestamp().equals(ultimoTimestamp)) {
+						continue;
+					}
+					ultimoTimestamp = ordem.getTimestamp();
+
 					System.out.println("[" + deviceId + "] Ordem recebida: " + ordem);
-					// Toda a manipulação de Swing na EDT
+
 					SwingUtilities.invokeLater(() -> {
 						luz.setLigada(ordem.isTurnOnLights());
 						painel.registar(ordem.toString());
